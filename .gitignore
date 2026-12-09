@@ -1,0 +1,10 @@
+data/
+recordings/
+.env
+*.db
+*.db-wal
+*.db-shm
+__pycache__/
+models/*_openvino_model/
+runs/
+models/backup/

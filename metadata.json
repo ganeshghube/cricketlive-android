@@ -1,0 +1,8 @@
+{
+  "name": "Cricket Live",
+  "description": "Live cricket scoring console, broadcast score overlay, CameraX video recording, and real-time ball tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
