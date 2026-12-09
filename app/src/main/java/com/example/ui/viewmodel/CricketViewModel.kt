@@ -959,35 +959,42 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
 
     fun refreshSystemMetrics() {
         viewModelScope.launch {
-            val am = app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            val memInfo = ActivityManager.MemoryInfo()
-            am?.getMemoryInfo(memInfo)
-            val usedPct = if (memInfo.totalMem > 0L) {
-                (((memInfo.totalMem - memInfo.availMem) * 100L) / memInfo.totalMem).toInt()
-            } else 0
+            runCatching {
+                val am = app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                val memInfo = ActivityManager.MemoryInfo()
+                am?.getMemoryInfo(memInfo)
+                val usedPct = if (memInfo.totalMem > 0L) {
+                    (((memInfo.totalMem - memInfo.availMem) * 100L) / memInfo.totalMem).toInt()
+                } else 0
 
-            val batIntent = app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            val tempTenths = batIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
-            val tempC = tempTenths / 10f
+                val batIntent = runCatching {
+                    app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                }.getOrNull()
+                val tempTenths = batIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+                val tempC = tempTenths / 10f
 
-            val ip = resolveLocalIp()
-            _systemMetrics.value = SystemMetricsUi(
-                appVersion = BuildConfig.VERSION_NAME,
-                memoryPercent = usedPct,
-                batteryTempC = tempC,
-                deviceIp = ip
-            )
+                val ip = resolveLocalIp()
+                _systemMetrics.value = SystemMetricsUi(
+                    appVersion = BuildConfig.VERSION_NAME,
+                    memoryPercent = usedPct,
+                    batteryTempC = tempC,
+                    deviceIp = ip
+                )
+            }
         }
     }
 
     private fun resolveLocalIp(): String {
-        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return "127.0.0.1"
-        val network = cm.activeNetwork ?: return "127.0.0.1"
-        val props: LinkProperties = cm.getLinkProperties(network) ?: return "127.0.0.1"
-        return props.linkAddresses
-            .map { it.address }
-            .firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
-            ?.hostAddress ?: "127.0.0.1"
+        return runCatching {
+            val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return@runCatching "127.0.0.1"
+            val network = cm.activeNetwork ?: return@runCatching "127.0.0.1"
+            val props: LinkProperties = cm.getLinkProperties(network) ?: return@runCatching "127.0.0.1"
+            props.linkAddresses
+                .map { it.address }
+                .firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
+                ?.hostAddress ?: "127.0.0.1"
+        }.getOrDefault("127.0.0.1")
     }
 
     fun factoryReset() {

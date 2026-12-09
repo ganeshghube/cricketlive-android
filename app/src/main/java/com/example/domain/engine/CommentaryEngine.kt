@@ -254,7 +254,9 @@ class CommentaryGenerator {
 }
 
 class CommentarySpeaker(context: Context) : TextToSpeech.OnInitListener {
-    private var tts: TextToSpeech? = TextToSpeech(context.applicationContext, this)
+    private var tts: TextToSpeech? = runCatching {
+        TextToSpeech(context.applicationContext, this)
+    }.getOrNull()
     private var ready = false
 
     private val _availableVoices = MutableStateFlow<List<String>>(emptyList())
@@ -263,7 +265,7 @@ class CommentarySpeaker(context: Context) : TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             ready = true
-            tts?.language = Locale.UK
+            runCatching { tts?.language = Locale.UK }
             refreshVoices()
         }
     }
@@ -280,11 +282,13 @@ class CommentarySpeaker(context: Context) : TextToSpeech.OnInitListener {
 
     fun speak(text: String, voiceName: String) {
         if (!ready || text.isBlank()) return
-        if (voiceName.isNotBlank()) {
-            val match = runCatching { tts?.voices?.firstOrNull { it.name == voiceName } }.getOrNull()
-            if (match != null) tts?.voice = match
+        runCatching {
+            if (voiceName.isNotBlank()) {
+                val match = tts?.voices?.firstOrNull { it.name == voiceName }
+                if (match != null) tts?.voice = match
+            }
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
         }
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
     }
 
     fun preview(voiceName: String) {
@@ -292,8 +296,10 @@ class CommentarySpeaker(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun shutdown() {
-        tts?.stop()
-        tts?.shutdown()
+        runCatching {
+            tts?.stop()
+            tts?.shutdown()
+        }
         tts = null
         ready = false
     }

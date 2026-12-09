@@ -18,6 +18,7 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import com.example.domain.model.RecordingStatus
 import java.io.File
@@ -43,6 +44,9 @@ class CameraController(
     ) {
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener({
+            if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
+                return@addListener
+            }
             try {
                 val provider = providerFuture.get()
                 cameraProvider = provider
@@ -83,7 +87,6 @@ class CameraController(
                     .setQualitySelector(QualitySelector.from(quality))
                     .build()
                 val vc = VideoCapture.withOutput(recorder)
-                videoCapture = vc
 
                 val selector = if (useFrontCamera) {
                     CameraSelector.DEFAULT_FRONT_CAMERA
@@ -91,13 +94,36 @@ class CameraController(
                     CameraSelector.DEFAULT_BACK_CAMERA
                 }
 
-                provider.bindToLifecycle(
-                    lifecycleOwner,
-                    selector,
-                    preview,
-                    imageAnalysis,
-                    vc
-                )
+                // Attempt full 3-usecase bind (Preview + Analysis + VideoCapture); fall back cleanly on
+                // LIMITED/LEGACY Camera2 devices that only support 2 concurrent streams.
+                val boundFull = runCatching {
+                    provider.bindToLifecycle(lifecycleOwner, selector, preview, imageAnalysis, vc)
+                    videoCapture = vc
+                    true
+                }.getOrElse { false }
+
+                if (!boundFull) {
+                    provider.unbindAll()
+                    val boundVideo = runCatching {
+                        provider.bindToLifecycle(lifecycleOwner, selector, preview, vc)
+                        videoCapture = vc
+                        true
+                    }.getOrElse { false }
+
+                    if (!boundVideo) {
+                        provider.unbindAll()
+                        videoCapture = null
+                        val boundAnalysis = runCatching {
+                            provider.bindToLifecycle(lifecycleOwner, selector, preview, imageAnalysis)
+                            true
+                        }.getOrElse { false }
+
+                        if (!boundAnalysis) {
+                            provider.unbindAll()
+                            provider.bindToLifecycle(lifecycleOwner, selector, preview)
+                        }
+                    }
+                }
                 onReady(targetSize.width, targetSize.height)
             } catch (e: Exception) {
                 onError(e.message ?: "Unable to start CameraX")
@@ -109,6 +135,7 @@ class CameraController(
         runCatching {
             activeRecording?.stop()
             activeRecording = null
+            videoCapture = null
             cameraProvider?.unbindAll()
         }
     }
@@ -120,51 +147,59 @@ class CameraController(
         onStatusChanged: (RecordingStatus, String?) -> Unit
     ) {
         val vc = videoCapture ?: run {
-            onStatusChanged(RecordingStatus.ERROR, "Start camera preview first")
+            onStatusChanged(RecordingStatus.ERROR, "Video capture unavailable — start Phone Camera first")
             return
         }
         if (activeRecording != null) return
 
-        onStatusChanged(RecordingStatus.STARTING, null)
-        val outputOptions = FileOutputOptions.Builder(outputFile).build()
-        var pending = vc.output.prepareRecording(context, outputOptions)
-        if (hasAudioPermission) {
-            pending = pending.withAudioEnabled()
-        }
+        try {
+            onStatusChanged(RecordingStatus.STARTING, null)
+            outputFile.parentFile?.mkdirs()
+            val outputOptions = FileOutputOptions.Builder(outputFile).build()
+            var pending = vc.output.prepareRecording(context, outputOptions)
+            if (hasAudioPermission) {
+                pending = pending.withAudioEnabled()
+            }
 
-        activeRecording = pending.start(ContextCompat.getMainExecutor(context)) { event ->
-            when (event) {
-                is VideoRecordEvent.Start -> onStatusChanged(RecordingStatus.RECORDING, null)
-                is VideoRecordEvent.Pause -> onStatusChanged(RecordingStatus.PAUSED, null)
-                is VideoRecordEvent.Resume -> onStatusChanged(RecordingStatus.RECORDING, null)
-                is VideoRecordEvent.Finalize -> {
-                    activeRecording = null
-                    if (event.hasError()) {
-                        onStatusChanged(RecordingStatus.ERROR, "Recording failed (${event.error})")
-                    } else {
-                        onStatusChanged(RecordingStatus.IDLE, "Saved ${outputFile.name}")
+            activeRecording = pending.start(ContextCompat.getMainExecutor(context)) { event ->
+                when (event) {
+                    is VideoRecordEvent.Start -> onStatusChanged(RecordingStatus.RECORDING, null)
+                    is VideoRecordEvent.Pause -> onStatusChanged(RecordingStatus.PAUSED, null)
+                    is VideoRecordEvent.Resume -> onStatusChanged(RecordingStatus.RECORDING, null)
+                    is VideoRecordEvent.Finalize -> {
+                        activeRecording = null
+                        if (event.hasError()) {
+                            onStatusChanged(RecordingStatus.ERROR, "Recording failed (${event.error})")
+                        } else {
+                            onStatusChanged(RecordingStatus.IDLE, "Saved ${outputFile.name}")
+                        }
                     }
                 }
             }
+        } catch (e: Exception) {
+            activeRecording = null
+            onStatusChanged(RecordingStatus.ERROR, e.localizedMessage ?: "Unable to start MP4 recording")
         }
     }
 
     fun pauseRecording() {
-        activeRecording?.pause()
+        runCatching { activeRecording?.pause() }
     }
 
     fun resumeRecording() {
-        activeRecording?.resume()
+        runCatching { activeRecording?.resume() }
     }
 
     fun stopRecording(onStopping: () -> Unit) {
         val rec = activeRecording ?: return
-        onStopping()
-        rec.stop()
+        runCatching {
+            onStopping()
+            rec.stop()
+        }
     }
 
     fun shutdown() {
         unbind()
-        analysisExecutor.shutdown()
+        runCatching { analysisExecutor.shutdown() }
     }
 }

@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,12 +11,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
@@ -39,17 +46,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.remote.UserChannelProfile
 import com.example.domain.model.AppSettings
 import com.example.domain.model.CameraSourceType
 import com.example.domain.model.YouTubeProfile
 import com.example.ui.components.ConsoleCard
 import com.example.ui.theme.BorderLight
+import com.example.ui.theme.BoundaryBlue
 import com.example.ui.theme.CardMuted
 import com.example.ui.theme.CricketGreen
 import com.example.ui.theme.GoldAccent
@@ -62,18 +72,41 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun CameraStreamingSettingsScreen(
     settings: AppSettings,
+    userProfile: UserChannelProfile?,
     onSaveSettings: (AppSettings) -> Unit,
+    onSyncChannelProfile: (
+        youtubeChannelTitle: String,
+        youtubeStreamKey: String,
+        facebookPageName: String,
+        facebookConnected: Boolean,
+        facebookStreamKey: String
+    ) -> Unit,
+    onSwitchGoogleAccount: () -> Unit,
     onTestNetworkSource: (String, (String) -> Unit) -> Unit,
     onDetectCameras: ((List<String>) -> Unit) -> Unit
 ) {
+    val context = LocalContext.current
     var draft by remember(settings) { mutableStateOf(settings) }
+    var ytChannelTitle by remember(userProfile) {
+        mutableStateOf(userProfile?.youtubeChannelTitle?.ifBlank { "${userProfile.displayName} Channel" } ?: "My YouTube Channel")
+    }
+    var fbPageName by remember(userProfile) {
+        mutableStateOf(userProfile?.facebookPageName ?: "")
+    }
+    var fbConnected by remember(userProfile) {
+        mutableStateOf(userProfile?.facebookConnected ?: false)
+    }
+
     var probeStatus by remember { mutableStateOf<String?>(null) }
     var detectedList by remember { mutableStateOf<List<String>>(emptyList()) }
     var showYtKey by remember { mutableStateOf(false) }
     var showFbKey by remember { mutableStateOf(false) }
 
-    LaunchedEffect(settings) {
-        draft = settings
+    LaunchedEffect(settings, userProfile) {
+        draft = settings.copy(
+            youtubeStreamKey = userProfile?.youtubeStreamKey?.takeIf { it.isNotBlank() } ?: settings.youtubeStreamKey,
+            facebookStreamKey = userProfile?.facebookStreamKey?.takeIf { it.isNotBlank() } ?: settings.facebookStreamKey
+        )
     }
 
     LazyColumn(
@@ -83,6 +116,109 @@ fun CameraStreamingSettingsScreen(
             .fillMaxSize()
             .testTag("camera_streaming_screen")
     ) {
+        // Connected Broadcaster Account (Google SSO + Facebook Live Linking)
+        item {
+            ConsoleCard(
+                title = "Broadcaster SSO & Linked Channels",
+                headerColor = BoundaryBlue,
+                testTag = "broadcaster_sso_card"
+            ) {
+                Surface(
+                    color = CardMuted,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AccountCircle,
+                            contentDescription = "Google SSO account",
+                            tint = NavyPrimary,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = userProfile?.displayName?.ifBlank { "Google Account Signed In" } ?: "Google Account Signed In",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = userProfile?.email?.ifBlank { "Active Google SSO Session" } ?: "Active Google SSO Session",
+                                fontSize = 12.sp,
+                                color = TextSecondary
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onSwitchGoogleAccount,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("switch_google_account_btn")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Switch Google account", modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Switch", fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = ytChannelTitle,
+                    onValueChange = { ytChannelTitle = it },
+                    label = { Text("YouTube Channel Name (per logged-in user)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("yt_channel_title_input")
+                )
+
+                OutlinedTextField(
+                    value = fbPageName,
+                    onValueChange = { fbPageName = it },
+                    label = { Text("Facebook Page / Profile Name") },
+                    placeholder = { Text("e.g. Ramblers Cricket Club Live") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("fb_page_name_input")
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Facebook Live Channel Linked", fontSize = 13.sp, color = TextPrimary)
+                    Switch(
+                        checked = fbConnected,
+                        onCheckedChange = { fbConnected = it }
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.facebook.com/live/producer"))
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("facebook_connect_btn")
+                ) {
+                    Icon(Icons.Filled.OpenInBrowser, contentDescription = "Open Facebook Live Producer")
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Connect with Facebook Live Producer")
+                }
+            }
+        }
+
         // Camera Source Cards
         item {
             ConsoleCard(title = "Camera Source", headerColor = NavyPrimary, testTag = "camera_source_card") {
@@ -127,6 +263,7 @@ fun CameraStreamingSettingsScreen(
                         onClick = { onDetectCameras { detectedList = it } },
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
                             .testTag("detect_cameras_btn")
                     ) {
                         Icon(Icons.Filled.Search, contentDescription = null)
@@ -137,6 +274,7 @@ fun CameraStreamingSettingsScreen(
                         onClick = { onTestNetworkSource(draft.streamUrl) { probeStatus = it } },
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
                             .testTag("test_stream_endpoint_btn")
                     ) {
                         Icon(Icons.Filled.NetworkCheck, contentDescription = null)
@@ -210,7 +348,7 @@ fun CameraStreamingSettingsScreen(
 
         // YouTube & Facebook & Custom RTMP Profiles
         item {
-            ConsoleCard(title = "YouTube, Facebook & RTMP Profiles", headerColor = GoldAccent, testTag = "rtmp_profiles_card") {
+            ConsoleCard(title = "YouTube, Facebook & RTMP Keys", headerColor = GoldAccent, testTag = "rtmp_profiles_card") {
                 Text("YouTube Streaming Profile", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                 YouTubeProfile.entries.forEach { profile ->
                     val sel = draft.youtubeProfile == profile
@@ -269,7 +407,9 @@ fun CameraStreamingSettingsScreen(
                             Icon(if (showFbKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = "Toggle Facebook key")
                         }
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("facebook_stream_key_input")
                 )
                 OutlinedTextField(
                     value = draft.customRtmpUrl,
@@ -277,11 +417,6 @@ fun CameraStreamingSettingsScreen(
                     label = { Text("Custom RTMP Destination (Optional)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    text = "Note: On-device MP4 VideoCapture works natively; live RTMP ingest keys are stored securely for studio relay.",
-                    fontSize = 11.sp,
-                    color = TextSecondary
                 )
             }
         }
@@ -326,20 +461,30 @@ fun CameraStreamingSettingsScreen(
             }
         }
 
-        // Save Settings Action
+        // Save Settings + Sync Account Channels Action
         item {
             Button(
-                onClick = { onSaveSettings(draft) },
+                onClick = {
+                    onSaveSettings(draft)
+                    onSyncChannelProfile(
+                        ytChannelTitle,
+                        draft.youtubeStreamKey,
+                        fbPageName,
+                        fbConnected || draft.facebookStreamKey.isNotBlank(),
+                        draft.facebookStreamKey
+                    )
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = CricketGreen),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 52.dp)
                     .padding(bottom = 16.dp)
                     .testTag("save_camera_settings_btn")
             ) {
                 Icon(Icons.Filled.Save, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("SAVE CAMERA & STREAMING SETTINGS", modifier = Modifier.padding(vertical = 8.dp))
+                Text("SAVE & SYNC CHANNEL PROFILE", modifier = Modifier.padding(vertical = 8.dp))
             }
         }
     }

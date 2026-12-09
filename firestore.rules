@@ -1,0 +1,201 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserChannelProfile(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             data.email is string && data.email.size() <= 180 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 600)) &&
+             data.youtubeChannelTitle is string && data.youtubeChannelTitle.size() <= 120 &&
+             data.youtubeStreamKey is string && data.youtubeStreamKey.size() <= 200 &&
+             data.facebookPageName is string && data.facebookPageName.size() <= 120 &&
+             data.facebookConnected is bool &&
+             data.facebookStreamKey is string && data.facebookStreamKey.size() <= 200 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStreamSchedule(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.teamA is string && data.teamA.size() <= 60 &&
+             data.teamB is string && data.teamB.size() <= 60 &&
+             data.scheduledAtMillis is int && data.scheduledAtMillis > 0 &&
+             data.scheduledDateLabel is string && data.scheduledDateLabel.size() >= 1 && data.scheduledDateLabel.size() <= 40 &&
+             data.scheduledTimeLabel is string && data.scheduledTimeLabel.size() >= 1 && data.scheduledTimeLabel.size() <= 20 &&
+             data.platform in ['YOUTUBE', 'FACEBOOK', 'CUSTOM_RTMP', 'LOCAL_STUDIO'] &&
+             data.privacy in ['PUBLIC', 'UNLISTED', 'PRIVATE'] &&
+             data.channelName is string && data.channelName.size() <= 120 &&
+             data.status in ['SCHEDULED', 'LIVE', 'ENDED'] &&
+             data.overlayEnabled is bool &&
+             data.startedAtMillis is int && data.startedAtMillis >= 0 &&
+             data.endedAtMillis is int && data.endedAtMillis >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCloudMatchRecord(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.venue is string && data.venue.size() <= 160 &&
+             data.dateLabel is string && data.dateLabel.size() >= 1 && data.dateLabel.size() <= 40 &&
+             data.batTeam is string && data.batTeam.size() >= 1 && data.batTeam.size() <= 80 &&
+             data.bowlTeam is string && data.bowlTeam.size() >= 1 && data.bowlTeam.size() <= 80 &&
+             data.score is string && data.score.size() >= 1 && data.score.size() <= 30 &&
+             data.overs is string && data.overs.size() >= 1 && data.overs.size() <= 20 &&
+             data.maxOvers is int && data.maxOvers >= 1 && data.maxOvers <= 200 &&
+             data.innings is int && data.innings >= 1 && data.innings <= 2 &&
+             data.target is int && data.target >= 0 &&
+             data.resultSummary is string && data.resultSummary.size() <= 160 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'email',
+                         'youtubeChannelTitle', 'youtubeStreamKey',
+                         'facebookPageName', 'facebookConnected', 'facebookStreamKey',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'photoUrl',
+                         'youtubeChannelTitle', 'youtubeStreamKey',
+                         'facebookPageName', 'facebookConnected', 'facebookStreamKey',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserChannelProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserChannelProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'photoUrl',
+                         'youtubeChannelTitle', 'youtubeStreamKey',
+                         'facebookPageName', 'facebookConnected', 'facebookStreamKey',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /streamSchedules/{scheduleId} {
+        allow get: if isOwner(userId) && isValidId(scheduleId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(scheduleId) &&
+                         incoming().status == 'SCHEDULED' &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'teamA', 'teamB',
+                           'scheduledAtMillis', 'scheduledDateLabel', 'scheduledTimeLabel',
+                           'platform', 'privacy', 'channelName', 'status',
+                           'overlayEnabled', 'startedAtMillis', 'endedAtMillis',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'teamA', 'teamB',
+                           'scheduledAtMillis', 'scheduledDateLabel', 'scheduledTimeLabel',
+                           'platform', 'privacy', 'channelName', 'status',
+                           'overlayEnabled', 'startedAtMillis', 'endedAtMillis',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidStreamSchedule(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(scheduleId) &&
+                         isValidStreamSchedule(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         existing().status != 'ENDED' &&
+                         (
+                           (existing().status == 'SCHEDULED' && incoming().status == 'SCHEDULED' &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'title', 'teamA', 'teamB', 'scheduledAtMillis',
+                               'scheduledDateLabel', 'scheduledTimeLabel', 'platform',
+                               'privacy', 'channelName', 'overlayEnabled', 'updatedAt'
+                             ])) ||
+                           (existing().status == 'SCHEDULED' && incoming().status == 'LIVE' &&
+                             incoming().startedAtMillis > 0 &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'status', 'startedAtMillis', 'updatedAt'
+                             ])) ||
+                           (existing().status == 'LIVE' && incoming().status == 'ENDED' &&
+                             incoming().endedAtMillis >= existing().startedAtMillis &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'status', 'endedAtMillis', 'updatedAt'
+                             ]))
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(scheduleId);
+      }
+
+      match /savedMatches/{matchId} {
+        allow get: if isOwner(userId) && isValidId(matchId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(matchId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'venue', 'dateLabel',
+                           'batTeam', 'bowlTeam', 'score', 'overs',
+                           'maxOvers', 'innings', 'target', 'resultSummary',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'venue', 'dateLabel',
+                           'batTeam', 'bowlTeam', 'score', 'overs',
+                           'maxOvers', 'innings', 'target', 'resultSummary',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidCloudMatchRecord(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(matchId) &&
+                         isValidCloudMatchRecord(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'venue', 'dateLabel',
+                           'batTeam', 'bowlTeam', 'score', 'overs',
+                           'maxOvers', 'innings', 'target', 'resultSummary',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(matchId);
+      }
+    }
+  }
+}

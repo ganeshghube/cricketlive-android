@@ -12,4 +12,9 @@
     <string name="error_no_bowler">Select a bowler before scoring.</string>
     <string name="error_camera_permission">Camera permission is required for live preview and ball tracking.</string>
     <string name="error_factory_reset_phrase">Type FACTORY RESET exactly to confirm.</string>
+    <string name="auth_sign_in_google">Sign in with Google</string>
+    <string name="auth_subtitle">Connect your YouTube and Facebook streaming channels, schedule live matches, and broadcast to whoever signs in.</string>
+    <string name="live_schedule_create">Schedule Broadcast</string>
+    <string name="live_start_stream">STREAM</string>
+    <string name="live_end_stream">END STREAM</string>
 </resources>

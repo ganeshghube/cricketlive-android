@@ -39,21 +39,33 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.CricketLiveApp
+import com.example.auth.AuthCoordinator
+import com.example.auth.authStateFlow
+import com.example.data.remote.CloudUiState
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CameraStreamingSettingsScreen
 import com.example.ui.screens.DashboardRoutes
 import com.example.ui.screens.DashboardScreen
@@ -70,6 +82,11 @@ import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.TestModeAmberBg
 import com.example.ui.theme.TestModeAmberText
 import com.example.ui.viewmodel.CricketViewModel
+import com.example.ui.viewmodel.StreamStudioViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
 
 object Routes {
     const val ROUTE_DASHBOARD = "dashboard"
@@ -92,14 +109,77 @@ private data class NavTab(
 private val primaryTabs = listOf(
     NavTab(Routes.ROUTE_DASHBOARD, "Home", Icons.Filled.Dashboard, "nav_dashboard"),
     NavTab(Routes.ROUTE_SCORING, "Score", Icons.Filled.SportsCricket, "nav_scoring"),
-    NavTab(Routes.ROUTE_PREVIEW, "Preview", Icons.Filled.Videocam, "nav_preview"),
+    NavTab(Routes.ROUTE_PREVIEW, "Live", Icons.Filled.Videocam, "nav_preview"),
     NavTab(Routes.ROUTE_OVERLAY, "Overlay", Icons.Filled.Layers, "nav_overlay"),
     NavTab(Routes.ROUTE_MATCHES, "Matches", Icons.Filled.History, "nav_matches")
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CricketLiveRoot(viewModel: CricketViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    remember(context) {
+        runCatching {
+            if (FirebaseApp.getApps(context).isEmpty()) {
+                FirebaseApp.initializeApp(context)
+            }
+        }
+    }
+    val authFlow = remember { Firebase.auth.authStateFlow() }
+    val currentUser by authFlow.collectAsStateWithLifecycle(
+        initialValue = runCatching { Firebase.auth.currentUser }.getOrNull()
+    )
+
+    LaunchedEffect(Unit) {
+        AuthCoordinator.attemptAutoSignIn(
+            context = context,
+            credentialManager = credentialManager,
+            scope = scope,
+            onAuthSuccess = { },
+            onUnauthenticated = { }
+        )
+    }
+
+    val user = currentUser
+    if (user == null) {
+        AuthScreen(onSignedIn = { })
+    } else {
+        key(user.uid) {
+            AuthenticatedCricketShell(
+                viewModel = viewModel,
+                user = user,
+                onSignOut = {
+                    viewModel.stopCamera()
+                    AuthCoordinator.signOut(credentialManager, scope)
+                }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AuthenticatedCricketShell(
+    viewModel: CricketViewModel,
+    user: FirebaseUser,
+    onSignOut: () -> Unit
+) {
+    val context = LocalContext.current
+    val app = remember(context) { context.applicationContext as CricketLiveApp }
+
+    LaunchedEffect(user.uid) {
+        app.firestoreStreamRepository.ensureUserProfile(user)
+    }
+
+    val streamViewModel: StreamStudioViewModel = viewModel(
+        key = user.uid,
+        factory = viewModelFactory {
+            initializer { StreamStudioViewModel(app.firestoreStreamRepository, user.uid) }
+        }
+    )
+
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: Routes.ROUTE_DASHBOARD
@@ -125,12 +205,32 @@ fun CricketLiveRoot(viewModel: CricketViewModel) {
     val availableVoices by viewModel.availableTtsVoices.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
 
+    val profileState by streamViewModel.userProfile.collectAsStateWithLifecycle()
+    val schedulesState by streamViewModel.schedules.collectAsStateWithLifecycle()
+    val broadcastUi by streamViewModel.broadcastUi.collectAsStateWithLifecycle()
+
+    val userProfile = (profileState as? CloudUiState.Success)?.data
+    val schedules = (schedulesState as? CloudUiState.Success)?.data ?: emptyList()
+
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(toastMessage) {
         val msg = toastMessage
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
             viewModel.clearToast()
+        }
+    }
+    LaunchedEffect(broadcastUi.statusMessage) {
+        val msg = broadcastUi.statusMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            streamViewModel.clearStatusMessage()
+        }
+    }
+    val latestMatch = matchHistory.firstOrNull()
+    LaunchedEffect(latestMatch?.id, latestMatch?.score, latestMatch?.overs) {
+        if (latestMatch != null) {
+            streamViewModel.syncMatchSummary(latestMatch)
         }
     }
 
@@ -151,10 +251,10 @@ fun CricketLiveRoot(viewModel: CricketViewModel) {
     val screenTitle = when (currentRoute) {
         Routes.ROUTE_SETUP -> "SETUP MATCH"
         Routes.ROUTE_SCORING -> "SCORING CONSOLE"
-        Routes.ROUTE_PREVIEW -> "LIVE PREVIEW & AI"
+        Routes.ROUTE_PREVIEW -> "LIVE STUDIO & AI"
         Routes.ROUTE_OVERLAY -> "OVERLAY & AUDIO"
         Routes.ROUTE_MATCHES -> "MATCHES & EXPORTS"
-        Routes.ROUTE_CAMERA_SETUP -> "CAMERA & RTMP"
+        Routes.ROUTE_CAMERA_SETUP -> "CHANNELS & RTMP"
         Routes.ROUTE_SYSTEM -> "SYSTEM SETTINGS"
         else -> "CRICKET LIVE"
     }
@@ -220,7 +320,7 @@ fun CricketLiveRoot(viewModel: CricketViewModel) {
                             onClick = { navigateTo(Routes.ROUTE_CAMERA_SETUP) },
                             modifier = Modifier.testTag("topbar_camera_btn")
                         ) {
-                            Icon(Icons.Filled.CenterFocusStrong, contentDescription = "Camera & RTMP")
+                            Icon(Icons.Filled.CenterFocusStrong, contentDescription = "Channels & RTMP")
                         }
                         IconButton(
                             onClick = { navigateTo(Routes.ROUTE_SYSTEM) },
@@ -287,6 +387,14 @@ fun CricketLiveRoot(viewModel: CricketViewModel) {
                                     cameraConnected = cameraRuntime.connected,
                                     recordingStatus = recordingStatus,
                                     latestHistoryMatch = matchHistory.firstOrNull(),
+                                    userProfile = userProfile,
+                                    schedules = schedules,
+                                    onCreateSchedule = { title, teamA, teamB, atMillis, dateLbl, timeLbl, plat, priv, chan, overlay ->
+                                        streamViewModel.createSchedule(title, teamA, teamB, atMillis, dateLbl, timeLbl, plat, priv, chan, overlay)
+                                    },
+                                    onSelectScheduleAndGoLive = { sched ->
+                                        streamViewModel.selectSchedule(sched.id)
+                                    },
                                     onNavigate = ::navigateTo,
                                     onResumeMatch = viewModel::resumeSavedMatch,
                                     routes = DashboardRoutes(
@@ -359,6 +467,9 @@ fun CricketLiveRoot(viewModel: CricketViewModel) {
                                     latestCommentary = latestCommentary,
                                     activeAnnouncement = activeAnnouncement,
                                     recordingStatus = recordingStatus,
+                                    userProfile = userProfile,
+                                    schedules = schedules,
+                                    broadcastUi = broadcastUi,
                                     onStartCamera = viewModel::startCamera,
                                     onStopCamera = viewModel::stopCamera,
                                     onCameraXReady = viewModel::onCameraXReady,
@@ -372,7 +483,16 @@ fun CricketLiveRoot(viewModel: CricketViewModel) {
                                     onTogglePauseRecording = viewModel::togglePauseRecording,
                                     onDismissAnnouncement = viewModel::dismissAnnouncement,
                                     onSelectScorecardTab = viewModel::setScorecardTab,
-                                    onCloseScorecard = { viewModel.setScorecardVisible(false) }
+                                    onCloseScorecard = { viewModel.setScorecardVisible(false) },
+                                    onSelectSchedule = streamViewModel::selectSchedule,
+                                    onCreateSchedule = { title, teamA, teamB, atMillis, dateLbl, timeLbl, plat, priv, chan, overlay ->
+                                        streamViewModel.createSchedule(title, teamA, teamB, atMillis, dateLbl, timeLbl, plat, priv, chan, overlay)
+                                    },
+                                    onStartStream = streamViewModel::startLiveBroadcast,
+                                    onEndStream = streamViewModel::endLiveBroadcast,
+                                    onDeleteSchedule = streamViewModel::deleteSchedule,
+                                    onOpenChannelSettings = { navigateTo(Routes.ROUTE_CAMERA_SETUP) },
+                                    onSwitchGoogleAccount = onSignOut
                                 )
                             }
 
@@ -416,7 +536,10 @@ fun CricketLiveRoot(viewModel: CricketViewModel) {
                             composable(Routes.ROUTE_CAMERA_SETUP) {
                                 CameraStreamingSettingsScreen(
                                     settings = settings,
+                                    userProfile = userProfile,
                                     onSaveSettings = viewModel::saveAppSettings,
+                                    onSyncChannelProfile = streamViewModel::saveChannelLinks,
+                                    onSwitchGoogleAccount = onSignOut,
                                     onTestNetworkSource = viewModel::testNetworkSource,
                                     onDetectCameras = viewModel::detectCameras
                                 )

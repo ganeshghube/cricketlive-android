@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BroadcastOnHome
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.History
@@ -31,10 +34,14 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,19 +56,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.remote.StreamPlatform
+import com.example.data.remote.StreamPrivacy
+import com.example.data.remote.StreamSchedule
+import com.example.data.remote.StreamStatus
+import com.example.data.remote.UserChannelProfile
 import com.example.domain.model.AppSettings
 import com.example.domain.model.BallDetectionState
 import com.example.domain.model.MatchState
 import com.example.domain.model.RecordingStatus
 import com.example.domain.model.SavedMatchSummary
 import com.example.ui.components.ConsoleCard
+import com.example.ui.components.CreateScheduleDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.ActiveBatBorder
 import com.example.ui.theme.ActiveBatCream
 import com.example.ui.theme.BarlowCondensedFamily
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.CardMuted
-import com.example.ui.theme.CardWhite
 import com.example.ui.theme.CricketGreen
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.LiveGreenTint
@@ -82,10 +94,28 @@ fun DashboardScreen(
     cameraConnected: Boolean,
     recordingStatus: RecordingStatus,
     latestHistoryMatch: SavedMatchSummary?,
+    userProfile: UserChannelProfile?,
+    schedules: List<StreamSchedule>,
+    onCreateSchedule: (
+        title: String,
+        teamA: String,
+        teamB: String,
+        scheduledAtMillis: Long,
+        dateLabel: String,
+        timeLabel: String,
+        platform: StreamPlatform,
+        privacy: StreamPrivacy,
+        channelName: String,
+        overlayEnabled: Boolean
+    ) -> Unit,
+    onSelectScheduleAndGoLive: (StreamSchedule) -> Unit,
     onNavigate: (String) -> Unit,
     onResumeMatch: (SavedMatchSummary) -> Unit,
     routes: DashboardRoutes
 ) {
+    var showCreateSchedule by remember { mutableStateOf(false) }
+    val nextSchedule = schedules.firstOrNull { it.statusEnum == StreamStatus.LIVE }
+        ?: schedules.firstOrNull { it.statusEnum == StreamStatus.SCHEDULED }
     LazyColumn(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -158,6 +188,84 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Live Broadcast Schedule & Channel SSO Card
+        item {
+            ConsoleCard(
+                title = "Live Broadcast Schedule",
+                headerColor = if (nextSchedule?.statusEnum == StreamStatus.LIVE) WicketRed else SixPurple,
+                testTag = "dashboard_schedule_card"
+            ) {
+                Text(
+                    text = "Signed in as ${userProfile?.displayName?.ifBlank { "Streamer" } ?: "Streamer"} · ${userProfile?.youtubeChannelTitle?.ifBlank { "My Channel" } ?: "My Channel"}",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = NavyPrimary
+                )
+                if (nextSchedule != null) {
+                    Surface(
+                        color = if (nextSchedule.statusEnum == StreamStatus.LIVE) WicketBgTint else LiveGreenTint,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, if (nextSchedule.statusEnum == StreamStatus.LIVE) WicketRed else CricketGreen),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(10.dp)
+                        ) {
+                            Text(
+                                text = nextSchedule.title,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "${nextSchedule.scheduledDateLabel} · ${nextSchedule.scheduledTimeLabel} · ${nextSchedule.platformEnum.label}",
+                                fontSize = 12.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Schedule a match broadcast (e.g. Blues vs Ramblers with date & time), then open Live Preview and tap STREAM.",
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { showCreateSchedule = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("dashboard_create_schedule_btn")
+                    ) {
+                        Icon(Icons.Filled.CalendarMonth, contentDescription = "Schedule stream", modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Schedule Live")
+                    }
+                    Button(
+                        onClick = {
+                            if (nextSchedule != null) {
+                                onSelectScheduleAndGoLive(nextSchedule)
+                            }
+                            onNavigate(routes.preview)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = CricketGreen),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("dashboard_go_live_btn")
+                    ) {
+                        Icon(Icons.Filled.BroadcastOnHome, contentDescription = "Open live studio", modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (nextSchedule != null) "Go Live" else "Live Studio")
                     }
                 }
             }
@@ -368,6 +476,19 @@ fun DashboardScreen(
                 )
             }
         }
+    }
+
+    if (showCreateSchedule) {
+        CreateScheduleDialog(
+            userProfile = userProfile,
+            activeMatch = matchState,
+            onCreate = { title, teamA, teamB, atMillis, dateLbl, timeLbl, plat, priv, chan, overlay ->
+                onCreateSchedule(title, teamA, teamB, atMillis, dateLbl, timeLbl, plat, priv, chan, overlay)
+                showCreateSchedule = false
+                onNavigate(routes.preview)
+            },
+            onDismiss = { showCreateSchedule = false }
+        )
     }
 }
 

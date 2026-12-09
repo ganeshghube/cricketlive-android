@@ -1,0 +1,258 @@
+{
+  "entities": {
+    "UserChannelProfile": {
+      "title": "UserChannelProfile",
+      "description": "Authenticated streamer profile and linked broadcast channels scoped to a Firebase user",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the signed-in owner"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Streamer display name"
+        },
+        "email": {
+          "type": "string",
+          "description": "Google account email"
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional avatar URL"
+        },
+        "youtubeChannelTitle": {
+          "type": "string",
+          "description": "YouTube channel title"
+        },
+        "youtubeStreamKey": {
+          "type": "string",
+          "description": "User-provided YouTube RTMP stream key"
+        },
+        "facebookPageName": {
+          "type": "string",
+          "description": "Facebook Live page or profile name"
+        },
+        "facebookConnected": {
+          "type": "boolean",
+          "description": "Whether Facebook channel credentials are linked"
+        },
+        "facebookStreamKey": {
+          "type": "string",
+          "description": "User-provided Facebook Live stream key"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "email",
+        "youtubeChannelTitle",
+        "youtubeStreamKey",
+        "facebookPageName",
+        "facebookConnected",
+        "facebookStreamKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StreamSchedule": {
+      "title": "StreamSchedule",
+      "description": "Scheduled Prism-style live broadcast event created by the user",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of schedule owner"
+        },
+        "title": {
+          "type": "string",
+          "description": "Event title such as Blues vs Ramblers"
+        },
+        "teamA": {
+          "type": "string",
+          "description": "Optional Team A name"
+        },
+        "teamB": {
+          "type": "string",
+          "description": "Optional Team B name"
+        },
+        "scheduledAtMillis": {
+          "type": "integer",
+          "description": "Scheduled start timestamp in epoch milliseconds"
+        },
+        "scheduledDateLabel": {
+          "type": "string",
+          "description": "Formatted date string YYYY-MM-DD"
+        },
+        "scheduledTimeLabel": {
+          "type": "string",
+          "description": "Formatted time string HH:mm"
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["YOUTUBE", "FACEBOOK", "CUSTOM_RTMP", "LOCAL_STUDIO"],
+          "description": "Target streaming platform"
+        },
+        "privacy": {
+          "type": "string",
+          "enum": ["PUBLIC", "UNLISTED", "PRIVATE"],
+          "description": "Broadcast visibility"
+        },
+        "channelName": {
+          "type": "string",
+          "description": "Target channel or page display name"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["SCHEDULED", "LIVE", "ENDED"],
+          "description": "Lifecycle status of the broadcast"
+        },
+        "overlayEnabled": {
+          "type": "boolean",
+          "description": "Whether the cricket broadcast scoreboard overlay is shown"
+        },
+        "startedAtMillis": {
+          "type": "integer",
+          "description": "Actual live start epoch millis or 0"
+        },
+        "endedAtMillis": {
+          "type": "integer",
+          "description": "Actual live end epoch millis or 0"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "teamA",
+        "teamB",
+        "scheduledAtMillis",
+        "scheduledDateLabel",
+        "scheduledTimeLabel",
+        "platform",
+        "privacy",
+        "channelName",
+        "status",
+        "overlayEnabled",
+        "startedAtMillis",
+        "endedAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudMatchRecord": {
+      "title": "CloudMatchRecord",
+      "description": "Cloud-backed summary of a user's scored cricket match",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of match owner"
+        },
+        "title": {
+          "type": "string",
+          "description": "Match title"
+        },
+        "venue": {
+          "type": "string",
+          "description": "Ground and city"
+        },
+        "dateLabel": {
+          "type": "string",
+          "description": "Formatted match date"
+        },
+        "batTeam": {
+          "type": "string",
+          "description": "Batting team name"
+        },
+        "bowlTeam": {
+          "type": "string",
+          "description": "Bowling team name"
+        },
+        "score": {
+          "type": "string",
+          "description": "Score display such as 145/6"
+        },
+        "overs": {
+          "type": "string",
+          "description": "Overs display such as 18.4"
+        },
+        "maxOvers": {
+          "type": "integer",
+          "description": "Configured overs per innings"
+        },
+        "innings": {
+          "type": "integer",
+          "description": "Current innings number"
+        },
+        "target": {
+          "type": "integer",
+          "description": "2nd innings target or 0"
+        },
+        "resultSummary": {
+          "type": "string",
+          "description": "Result text"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "venue",
+        "dateLabel",
+        "batTeam",
+        "bowlTeam",
+        "score",
+        "overs",
+        "maxOvers",
+        "innings",
+        "target",
+        "resultSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserChannelProfile" },
+      "description": "Signed-in streamer profile and linked YouTube/Facebook broadcast channels"
+    },
+    "/users/{userId}/streamSchedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/StreamSchedule" },
+      "description": "User's scheduled and live broadcast sessions"
+    },
+    "/users/{userId}/savedMatches/{matchId}": {
+      "schema": { "$ref": "#/entities/CloudMatchRecord" },
+      "description": "User's cloud-synced cricket match summaries"
+    }
+  }
+}

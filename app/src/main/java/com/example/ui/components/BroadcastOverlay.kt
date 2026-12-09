@@ -1,6 +1,12 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -35,11 +41,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,7 +73,6 @@ import com.example.ui.theme.GoldBright
 import com.example.ui.theme.SixPurpleBright
 import com.example.ui.theme.WicketRedBright
 import com.example.ui.theme.resolveTeamColor
-import kotlinx.coroutines.delay
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -664,13 +666,16 @@ private fun CelebrationRainCanvas(accentColor: Color, modifier: Modifier = Modif
             )
         }
     }
-    var tick by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            tick = (tick + 0.018f) % 100f
-            delay(16L)
-        }
-    }
+    val transition = rememberInfiniteTransition(label = "rainTransition")
+    val tick by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 100f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 120000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "rainTick"
+    )
     Canvas(modifier = modifier) {
         particles.forEachIndexed { idx, p ->
             val yFrac = (p.phase + tick * p.speed) % 1.1f

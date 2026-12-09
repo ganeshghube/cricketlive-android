@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -92,12 +93,20 @@ fun MatchesScreen(
             summary = summary,
             onExport = { fmt ->
                 scope.launch {
-                    val file = onCreateExportFile(summary, fmt)
-                    shareFile(context, file, when (fmt) {
-                        "json" -> "application/json"
-                        "csv" -> "text/csv"
-                        else -> "text/html"
-                    })
+                    runCatching {
+                        val file = onCreateExportFile(summary, fmt)
+                        shareFile(
+                            context,
+                            file,
+                            when (fmt) {
+                                "json" -> "application/json"
+                                "csv" -> "text/csv"
+                                else -> "text/html"
+                            }
+                        )
+                    }.onFailure {
+                        Toast.makeText(context, "Unable to export scorecard: ${it.localizedMessage}", Toast.LENGTH_SHORT).show()
+                    }
                 }
             },
             onDismiss = { viewingScorecard = null }
@@ -370,20 +379,32 @@ private fun BowlerSummaryLine(bw: BowlerRow) {
 }
 
 private fun shareFile(context: Context, file: File, mimeType: String) {
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = mimeType
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    runCatching {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(intent, "Share ${file.name}").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+    }.onFailure {
+        Toast.makeText(context, "No app available to share ${file.name}", Toast.LENGTH_SHORT).show()
     }
-    context.startActivity(Intent.createChooser(intent, "Share ${file.name}"))
 }
 
 private fun playVideoFile(context: Context, file: File) {
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, "video/mp4")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    runCatching {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "video/mp4")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }.onFailure {
+        Toast.makeText(context, "No video player found for ${file.name}", Toast.LENGTH_SHORT).show()
     }
-    runCatching { context.startActivity(intent) }
 }
