@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,12 +50,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.auth.AuthCoordinator
 import com.example.ui.theme.BarlowCondensedFamily
@@ -109,9 +108,10 @@ fun AuthScreen(
                         .fillMaxWidth()
                         .height(180.dp)
                         .clip(RoundedCornerShape(14.dp))
+                        .background(NavyDeep)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_stadium_hero_1796833711316),
+                    AsyncImage(
+                        model = R.drawable.img_stadium_hero_1796833711316,
                         contentDescription = "Cricket Live Studio stadium lights",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

@@ -36,6 +36,7 @@ import com.example.domain.model.RecordingStatus
 import com.example.domain.model.SavedMatchSummary
 import com.example.domain.model.SquadConfig
 import com.example.domain.model.ZoomSpeedMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,7 +77,7 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
 
     val analyzer = BallTrackerAnalyzer()
     val cameraController = CameraController(application, analyzer)
-    private val mjpegClient = MjpegStreamClient()
+    private val mjpegClient: MjpegStreamClient by lazy { MjpegStreamClient() }
 
     val settings: StateFlow<AppSettings> = settingsRepo.appSettings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings())
@@ -159,8 +160,14 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
                 analyzer.maxFps = s.aiMaxFps
             }
         }
-        refreshRecordings()
-        refreshSystemMetrics()
+        viewModelScope.launch(Dispatchers.IO) {
+            refreshRecordings()
+            refreshSystemMetrics()
+        }
+        viewModelScope.launch {
+            delay(400)
+            speaker.ensureInitialized()
+        }
     }
 
     fun clearToast() {
@@ -958,7 +965,7 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun refreshSystemMetrics() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val am = app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
                 val memInfo = ActivityManager.MemoryInfo()

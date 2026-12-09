@@ -254,13 +254,25 @@ class CommentaryGenerator {
 }
 
 class CommentarySpeaker(context: Context) : TextToSpeech.OnInitListener {
-    private var tts: TextToSpeech? = runCatching {
-        TextToSpeech(context.applicationContext, this)
-    }.getOrNull()
+    private val appContext = context.applicationContext
+    @Volatile
+    private var tts: TextToSpeech? = null
+    @Volatile
+    private var initializedRequested = false
+    @Volatile
     private var ready = false
 
     private val _availableVoices = MutableStateFlow<List<String>>(emptyList())
     val availableVoices: StateFlow<List<String>> = _availableVoices.asStateFlow()
+
+    @Synchronized
+    fun ensureInitialized() {
+        if (initializedRequested) return
+        initializedRequested = true
+        runCatching {
+            tts = TextToSpeech(appContext, this)
+        }
+    }
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
@@ -271,6 +283,7 @@ class CommentarySpeaker(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun refreshVoices() {
+        ensureInitialized()
         if (!ready) return
         val voices: Set<Voice> = runCatching { tts?.voices }.getOrNull() ?: emptySet()
         _availableVoices.value = voices
@@ -281,6 +294,7 @@ class CommentarySpeaker(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun speak(text: String, voiceName: String) {
+        ensureInitialized()
         if (!ready || text.isBlank()) return
         runCatching {
             if (voiceName.isNotBlank()) {
@@ -302,5 +316,6 @@ class CommentarySpeaker(context: Context) : TextToSpeech.OnInitListener {
         }
         tts = null
         ready = false
+        initializedRequested = false
     }
 }

@@ -8,6 +8,7 @@ import com.example.domain.model.SavedMatchSummary
 import com.example.domain.model.SquadConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -28,8 +29,8 @@ class MatchRepository(
     context: Context
 ) {
     private val appContext = context.applicationContext
-    private val recordingsDir = File(appContext.filesDir, "recordings").apply { mkdirs() }
-    private val exportsDir = File(appContext.cacheDir, "exports").apply { mkdirs() }
+    private val recordingsDir: File by lazy { File(appContext.filesDir, "recordings").apply { mkdirs() } }
+    private val exportsDir: File by lazy { File(appContext.cacheDir, "exports").apply { mkdirs() } }
 
     val liveMatchFlow: Flow<LiveMatchBundle> = dao.observeLiveState().map { entity ->
         if (entity == null) {
@@ -42,7 +43,7 @@ class MatchRepository(
                 currentHistoryId = entity.currentHistoryId
             )
         }
-    }
+    }.flowOn(Dispatchers.Default)
 
     val matchHistoryFlow: Flow<List<SavedMatchSummary>> = dao.observeSavedMatches().map { entities ->
         entities.mapNotNull { e ->
@@ -65,7 +66,7 @@ class MatchRepository(
                 fullState = state
             )
         }
-    }
+    }.flowOn(Dispatchers.Default)
 
     suspend fun saveLiveState(
         matchState: MatchState?,

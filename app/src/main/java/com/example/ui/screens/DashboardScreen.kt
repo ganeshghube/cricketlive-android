@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,11 +49,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.remote.StreamPlatform
 import com.example.data.remote.StreamPrivacy
@@ -130,9 +129,10 @@ fun DashboardScreen(
                     .fillMaxWidth()
                     .height(148.dp)
                     .clip(RoundedCornerShape(12.dp))
+                    .background(NavyDeep)
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_stadium_hero_1796833711316),
+                AsyncImage(
+                    model = R.drawable.img_stadium_hero_1796833711316,
                     contentDescription = "Cricket stadium broadcast lights",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
