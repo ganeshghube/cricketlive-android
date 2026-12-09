@@ -370,6 +370,7 @@ fun LivePreviewScreen(
                         AndroidView(
                             factory = { ctx ->
                                 PreviewView(ctx).apply {
+                                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                                     scaleType = PreviewView.ScaleType.FILL_CENTER
                                     previewViewRef = this
                                 }

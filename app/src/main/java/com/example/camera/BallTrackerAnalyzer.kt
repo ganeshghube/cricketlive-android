@@ -94,8 +94,11 @@ class BallTrackerAnalyzer : ImageAnalysis.Analyzer {
             val vBuf = vPlane.buffer
             val yRowStride = yPlane.rowStride
             val yPixStride = yPlane.pixelStride
-            val uvRowStride = uPlane.rowStride
-            val uvPixStride = uPlane.pixelStride
+            val uRowStride = uPlane.rowStride
+            val uPixStride = uPlane.pixelStride
+            val vRowStride = vPlane.rowStride
+            val vPixStride = vPlane.pixelStride
+            val rotationDegrees = image.imageInfo.rotationDegrees
 
             val step = max(4, min(width, height) / 72)
             val gw = (width / step).coerceAtLeast(1)
@@ -121,12 +124,13 @@ class BallTrackerAnalyzer : ImageAnalysis.Analyzer {
                     val px = gx * step
                     val yIdx = py * yRowStride + px * yPixStride
                     val uvx = px / 2
-                    val uvIdx = uvy * uvRowStride + uvx * uvPixStride
-                    if (yIdx >= yBuf.limit() || uvIdx >= uBuf.limit() || uvIdx >= vBuf.limit()) continue
+                    val uIdx = uvy * uRowStride + uvx * uPixStride
+                    val vIdx = uvy * vRowStride + uvx * vPixStride
+                    if (yIdx >= yBuf.limit() || uIdx >= uBuf.limit() || vIdx >= vBuf.limit()) continue
 
                     val yVal = yBuf.get(yIdx).toInt() and 0xFF
-                    val uVal = (uBuf.get(uvIdx).toInt() and 0xFF) - 128
-                    val vVal = (vBuf.get(uvIdx).toInt() and 0xFF) - 128
+                    val uVal = (uBuf.get(uIdx).toInt() and 0xFF) - 128
+                    val vVal = (vBuf.get(vIdx).toInt() and 0xFF) - 128
 
                     val gIdx = gy * gw + gx
                     lumaGrid[gIdx] = yVal
@@ -157,6 +161,7 @@ class BallTrackerAnalyzer : ImageAnalysis.Analyzer {
             publishResult(
                 width = width,
                 height = height,
+                rotationDegrees = rotationDegrees,
                 redWeightSum = redWeightSum,
                 redXSum = redXSum,
                 redYSum = redYSum,
@@ -234,6 +239,7 @@ class BallTrackerAnalyzer : ImageAnalysis.Analyzer {
         publishResult(
             width = width,
             height = height,
+            rotationDegrees = 0,
             redWeightSum = redWeightSum,
             redXSum = redXSum,
             redYSum = redYSum,
@@ -249,6 +255,7 @@ class BallTrackerAnalyzer : ImageAnalysis.Analyzer {
     private fun publishResult(
         width: Int,
         height: Int,
+        rotationDegrees: Int,
         redWeightSum: Float,
         redXSum: Float,
         redYSum: Float,
@@ -273,28 +280,39 @@ class BallTrackerAnalyzer : ImageAnalysis.Analyzer {
         val validWhite = whiteCount in 2..90 && whiteWeightSum > 0f
 
         val rawConfidence: Float
-        val measX: Float
-        val measY: Float
+        val rawX: Float
+        val rawY: Float
         val ballColor: String
 
         when {
             validRed && (!validWhite || redWeightSum >= whiteWeightSum) -> {
-                measX = (redXSum / redWeightSum).coerceIn(0.02f, 0.98f)
-                measY = (redYSum / redWeightSum).coerceIn(0.02f, 0.98f)
+                rawX = (redXSum / redWeightSum).coerceIn(0.02f, 0.98f)
+                rawY = (redYSum / redWeightSum).coerceIn(0.02f, 0.98f)
                 rawConfidence = (redWeightSum / 320f).coerceIn(0f, 0.96f)
                 ballColor = "red"
             }
             validWhite -> {
-                measX = (whiteXSum / whiteWeightSum).coerceIn(0.02f, 0.98f)
-                measY = (whiteYSum / whiteWeightSum).coerceIn(0.02f, 0.98f)
+                rawX = (whiteXSum / whiteWeightSum).coerceIn(0.02f, 0.98f)
+                rawY = (whiteYSum / whiteWeightSum).coerceIn(0.02f, 0.98f)
                 rawConfidence = (whiteWeightSum / 280f).coerceIn(0f, 0.92f)
                 ballColor = "white"
             }
             else -> {
-                measX = estX
-                measY = estY
+                rawX = -1f
+                rawY = -1f
                 rawConfidence = 0f
                 ballColor = "unknown"
+            }
+        }
+
+        val (measX, measY) = if (rawX < 0f) {
+            estX to estY
+        } else {
+            when (((rotationDegrees % 360) + 360) % 360) {
+                90 -> (1f - rawY) to rawX
+                180 -> (1f - rawX) to (1f - rawY)
+                270 -> rawY to (1f - rawX)
+                else -> rawX to rawY
             }
         }
 

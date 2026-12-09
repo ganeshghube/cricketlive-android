@@ -295,6 +295,8 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
         if (!pending.active) return
         _pendingScore.value = PendingScore()
 
+        val prevStrikerName = curState.strikerName
+        val prevStrikerRuns = curState.strikerRuns
         val nextState = CricketScoringEngine.commitBall(curState, pending)
         val newUndo = (_undoStack.value + curState).takeLast(40)
         _undoStack.value = newUndo
@@ -312,7 +314,14 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
                 else -> "run"
             }
         }
-        handlePostBallEffects(nextState, eventKey, pending.totalRuns, pending.extraType == ExtraType.NB || pending.extraType == ExtraType.NB_BY || pending.extraType == ExtraType.NB_LB)
+        handlePostBallEffects(
+            state = nextState,
+            commEvent = eventKey,
+            runsScored = pending.totalRuns,
+            isNoBall = pending.extraType == ExtraType.NB || pending.extraType == ExtraType.NB_BY || pending.extraType == ExtraType.NB_LB,
+            actorBatterName = prevStrikerName,
+            prevBatterRuns = prevStrikerRuns
+        )
     }
 
     fun commitWicket(
@@ -324,6 +333,8 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
         val curState = _matchState.value ?: return
         _pendingScore.value = PendingScore()
         val dismissedSlot = curState.strikerSlot
+        val prevStrikerName = curState.strikerName
+        val prevStrikerRuns = curState.strikerRuns
         val nextState = CricketScoringEngine.commitWicket(
             curState,
             dismissalType,
@@ -334,7 +345,14 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
         _undoStack.value = (_undoStack.value + curState).takeLast(40)
         _matchState.value = nextState
 
-        handlePostBallEffects(nextState, "wicket", runsOnBall, isNoBall = false)
+        handlePostBallEffects(
+            state = nextState,
+            commEvent = "wicket",
+            runsScored = runsOnBall,
+            isNoBall = false,
+            actorBatterName = prevStrikerName,
+            prevBatterRuns = prevStrikerRuns
+        )
         if (nextState.wkts < 10) {
             val hasAvailable = nextState.batRows.any { !it.out && it.name != nextState.p1n && it.name != nextState.p2n }
             if (hasAvailable) {
@@ -367,13 +385,13 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
 
     fun changeActiveBatter(slot: Int, name: String) {
         val cur = _matchState.value ?: return
-        _matchState.value = if (slot == 1) cur.copy(p1n = name) else cur.copy(p2n = name)
+        _matchState.value = CricketScoringEngine.selectNewBatter(cur, name, slot, markCurrentRetiredHurt = false)
         persistLive()
     }
 
     fun changeActiveBowler(name: String) {
         val cur = _matchState.value ?: return
-        _matchState.value = cur.copy(bwn = name)
+        _matchState.value = CricketScoringEngine.selectBowler(cur, name, midOver = true)
         persistLive()
     }
 
@@ -471,12 +489,23 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
         state: MatchState,
         commEvent: String,
         runsScored: Int,
-        isNoBall: Boolean
+        isNoBall: Boolean,
+        actorBatterName: String = state.strikerName,
+        prevBatterRuns: Int = state.strikerRuns
     ) {
         val ovCfg = overlayConfig.value
         val appCfg = settings.value
 
-        // Trigger auto event overlays (Wicket / Six / Four)
+        val newBatterRow = state.batRows.firstOrNull { it.name == actorBatterName }
+        val newBatterRuns = newBatterRow?.runs ?: when (actorBatterName) {
+            state.p1n -> state.p1r
+            state.p2n -> state.p2r
+            else -> prevBatterRuns
+        }
+        val reachedCentury = prevBatterRuns < 100 && newBatterRuns >= 100
+        val reachedFifty = !reachedCentury && prevBatterRuns < 50 && newBatterRuns >= 50
+
+        // Trigger auto event overlays (Wicket / Milestone 100 / Milestone 50 / Six / Four)
         when {
             commEvent == "wicket" && ovCfg.autoWicketOverlay -> {
                 triggerAnnouncement(
@@ -492,12 +521,40 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
                     )
                 )
             }
+            reachedCentury -> {
+                triggerAnnouncement(
+                    AnnouncementEvent(
+                        id = UUID.randomUUID().toString(),
+                        emoji = "👑",
+                        title = "$actorBatterName — CENTURY!",
+                        subtitle = "$newBatterRuns runs off ${newBatterRow?.balls ?: 0} balls!",
+                        style = AnnouncementStyle.GOLD,
+                        durationSec = 8,
+                        rain = true,
+                        sentAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            reachedFifty -> {
+                triggerAnnouncement(
+                    AnnouncementEvent(
+                        id = UUID.randomUUID().toString(),
+                        emoji = "🌟",
+                        title = "$actorBatterName — HALF CENTURY!",
+                        subtitle = "$newBatterRuns runs off ${newBatterRow?.balls ?: 0} balls!",
+                        style = AnnouncementStyle.GOLD,
+                        durationSec = 7,
+                        rain = true,
+                        sentAt = System.currentTimeMillis()
+                    )
+                )
+            }
             commEvent == "six" && ovCfg.autoSixOverlay -> {
                 triggerAnnouncement(
                     AnnouncementEvent(
                         id = UUID.randomUUID().toString(),
                         emoji = "🚀",
-                        title = "${state.strikerName} — MAXIMUM!",
+                        title = "$actorBatterName — MAXIMUM!",
                         subtitle = "6 runs over the rope!",
                         style = AnnouncementStyle.PURPLE,
                         durationSec = 5,
@@ -511,7 +568,7 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
                     AnnouncementEvent(
                         id = UUID.randomUUID().toString(),
                         emoji = "🔥",
-                        title = "${state.strikerName} — BOUNDARY!",
+                        title = "$actorBatterName — BOUNDARY!",
                         subtitle = "4 runs to the fence!",
                         style = AnnouncementStyle.BLUE,
                         durationSec = 4,
@@ -524,7 +581,7 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
 
         // End of over handling
         val completedOvers = state.balls / 6
-        val innDone = state.isInningsComplete
+        val innDone = state.isInningsComplete || state.isMatchFinished
         if (completedOvers > lastCompletedOverNotified && state.balls % 6 == 0 && state.balls > 0) {
             lastCompletedOverNotified = completedOvers
             if (!innDone) {
@@ -587,9 +644,23 @@ class CricketViewModel(application: Application) : AndroidViewModel(application)
             null -> Unit
         }
 
-        // Ball-by-ball commentary + TTS
+        // Ball-by-ball commentary + TTS (including milestone callout if reached)
         if (appCfg.commentaryEnabled) {
-            val line = commentaryGen.generateForBall(state, commEvent, runsScored)
+            val milestoneEvent = when {
+                reachedCentury -> "century"
+                reachedFifty -> "fifty"
+                else -> null
+            }
+            val effectiveCommEvent = milestoneEvent ?: commEvent
+            val commState = if (milestoneEvent != null) {
+                val actorSlot = when (actorBatterName) {
+                    state.p1n -> 1
+                    state.p2n -> 2
+                    else -> state.strikerSlot
+                }
+                state.copy(strikerSlot = actorSlot)
+            } else state
+            val line = commentaryGen.generateForBall(commState, effectiveCommEvent, runsScored)
             _latestCommentary.value = line
             speaker.speak(line.text, appCfg.commentaryVoiceName)
             if (isNoBall) {

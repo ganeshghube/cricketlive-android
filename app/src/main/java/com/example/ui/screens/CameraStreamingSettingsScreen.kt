@@ -102,7 +102,7 @@ fun CameraStreamingSettingsScreen(
     var showYtKey by remember { mutableStateOf(false) }
     var showFbKey by remember { mutableStateOf(false) }
 
-    LaunchedEffect(settings, userProfile) {
+    LaunchedEffect(settings, userProfile?.userId, userProfile?.youtubeStreamKey, userProfile?.facebookStreamKey) {
         draft = settings.copy(
             youtubeStreamKey = userProfile?.youtubeStreamKey?.takeIf { it.isNotBlank() } ?: settings.youtubeStreamKey,
             facebookStreamKey = userProfile?.facebookStreamKey?.takeIf { it.isNotBlank() } ?: settings.facebookStreamKey
@@ -368,7 +368,16 @@ fun CameraStreamingSettingsScreen(
                             .testTag("yt_profile_${profile.id}")
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
-                            RadioButton(selected = sel, onClick = { draft = draft.copy(youtubeProfile = profile) })
+                            RadioButton(
+                                selected = sel,
+                                onClick = {
+                                    draft = draft.copy(
+                                        youtubeProfile = profile,
+                                        fps = profile.fps,
+                                        videoBitrateKbps = profile.bitrateKbps
+                                    )
+                                }
+                            )
                             Text(profile.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                         }
                     }

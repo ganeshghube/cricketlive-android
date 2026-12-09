@@ -86,30 +86,33 @@ object CricketScoringEngine {
             ExtraType.WD -> {
                 nextBwr += total
                 bowlRows = updateBowler(bowlRows, state.bwn, runs = total, wides = 1)
-                recent.add(if (total > 1) "Wd$total" else "Wd")
+                if (batRuns % 2 != 0) nextStr = toggleSlot(nextStr)
+                recent.add(if (batRuns > 0) "Wd+${batRuns}" else "Wd")
             }
             ExtraType.NB -> {
                 nextBwr += total
                 bowlRows = updateBowler(bowlRows, state.bwn, runs = total, noballs = 1)
-                if (state.strikerSlot == 1) {
-                    p1r += total
-                    if (total == 4) p1f++
-                    if (total == 6) p1s++
-                } else {
-                    p2r += total
-                    if (total == 4) p2f++
-                    if (total == 6) p2s++
+                if (batRuns > 0) {
+                    if (state.strikerSlot == 1) {
+                        p1r += batRuns
+                        if (batRuns == 4) p1f++
+                        if (batRuns == 6) p1s++
+                    } else {
+                        p2r += batRuns
+                        if (batRuns == 4) p2f++
+                        if (batRuns == 6) p2s++
+                    }
+                    batRows = updateBatter(
+                        batRows,
+                        state.strikerName,
+                        runs = batRuns,
+                        fours = if (batRuns == 4) 1 else 0,
+                        sixes = if (batRuns == 6) 1 else 0
+                    )
+                    if (batRuns % 2 != 0) nextStr = toggleSlot(nextStr)
                 }
-                batRows = updateBatter(
-                    batRows,
-                    state.strikerName,
-                    runs = total,
-                    fours = if (total == 4) 1 else 0,
-                    sixes = if (total == 6) 1 else 0
-                )
-                if (total % 2 != 0) nextStr = toggleSlot(nextStr)
                 nextFreeHit = true
-                recent.add(if (total > 1) "Nb$total" else "Nb")
+                recent.add(if (batRuns > 0) "Nb+${batRuns}" else "Nb")
             }
             ExtraType.BY -> {
                 nextFreeHit = false
@@ -138,26 +141,26 @@ object CricketScoringEngine {
             ExtraType.WD_BY -> {
                 nextBwr += total
                 bowlRows = updateBowler(bowlRows, state.bwn, runs = total, wides = 1, byes = batRuns)
-                if (total % 2 != 0) nextStr = toggleSlot(nextStr)
+                if (batRuns % 2 != 0) nextStr = toggleSlot(nextStr)
                 recent.add(if (batRuns > 0) "Wd+By$batRuns" else "Wd+By")
             }
             ExtraType.WD_LB -> {
                 nextBwr += total
                 bowlRows = updateBowler(bowlRows, state.bwn, runs = total, wides = 1, legbyes = batRuns)
-                if (total % 2 != 0) nextStr = toggleSlot(nextStr)
+                if (batRuns % 2 != 0) nextStr = toggleSlot(nextStr)
                 recent.add(if (batRuns > 0) "Wd+Lb$batRuns" else "Wd+Lb")
             }
             ExtraType.NB_BY -> {
                 nextBwr += total
                 bowlRows = updateBowler(bowlRows, state.bwn, runs = total, noballs = 1, byes = batRuns)
-                if (total % 2 != 0) nextStr = toggleSlot(nextStr)
+                if (batRuns % 2 != 0) nextStr = toggleSlot(nextStr)
                 nextFreeHit = true
                 recent.add(if (batRuns > 0) "Nb+By$batRuns" else "Nb+By")
             }
             ExtraType.NB_LB -> {
                 nextBwr += total
                 bowlRows = updateBowler(bowlRows, state.bwn, runs = total, noballs = 1, legbyes = batRuns)
-                if (total % 2 != 0) nextStr = toggleSlot(nextStr)
+                if (batRuns % 2 != 0) nextStr = toggleSlot(nextStr)
                 nextFreeHit = true
                 recent.add(if (batRuns > 0) "Nb+Lb$batRuns" else "Nb+Lb")
             }
@@ -309,39 +312,52 @@ object CricketScoringEngine {
         markCurrentRetiredHurt: Boolean
     ): MatchState {
         val currentName = if (slot == 1) state.p1n else state.p2n
-        val updatedBatRows = if (markCurrentRetiredHurt) {
-            state.batRows.map { r ->
-                if (r.name == currentName) r.copy(out = true, howOut = "retired hurt") else r
+        var updatedBatRows = state.batRows.map { r ->
+            when {
+                markCurrentRetiredHurt && r.name == currentName -> r.copy(out = true, howOut = "retired hurt")
+                r.name == newName && r.howOut == "retired hurt" -> r.copy(out = false, howOut = "")
+                else -> r
             }
-        } else state.batRows
+        }
+        val existingNew = updatedBatRows.firstOrNull { it.name == newName }
+        if (existingNew == null && newName.isNotBlank()) {
+            updatedBatRows = updatedBatRows + BatterRow(name = newName)
+        }
 
         return if (slot == 1) {
             state.copy(
                 p1n = newName,
-                p1r = 0,
-                p1b = 0,
-                p1fours = 0,
-                p1sixes = 0,
+                p1r = existingNew?.runs ?: 0,
+                p1b = existingNew?.balls ?: 0,
+                p1fours = existingNew?.fours ?: 0,
+                p1sixes = existingNew?.sixes ?: 0,
                 batRows = updatedBatRows
             )
         } else {
             state.copy(
                 p2n = newName,
-                p2r = 0,
-                p2b = 0,
-                p2fours = 0,
-                p2sixes = 0,
+                p2r = existingNew?.runs ?: 0,
+                p2b = existingNew?.balls ?: 0,
+                p2fours = existingNew?.fours ?: 0,
+                p2sixes = existingNew?.sixes ?: 0,
                 batRows = updatedBatRows
             )
         }
     }
 
-    fun selectBowler(state: MatchState, bowlerName: String, midOver: Boolean): MatchState {
+    fun selectBowler(state: MatchState, bowlerName: String, @Suppress("UNUSED_PARAMETER") midOver: Boolean): MatchState {
+        val existing = state.bowlRows.firstOrNull { it.name == bowlerName }
+        val updatedRows = if (existing != null || bowlerName.isBlank()) {
+            state.bowlRows
+        } else {
+            state.bowlRows + BowlerRow(name = bowlerName)
+        }
         return state.copy(
             bwn = bowlerName,
-            bwr = 0,
-            bww = 0,
-            bwb = if (midOver) state.bwb else 0
+            bwr = existing?.runs ?: 0,
+            bww = existing?.wkts ?: 0,
+            bwb = existing?.balls ?: 0,
+            bowlRows = updatedRows
         )
     }
 
